@@ -1,6 +1,6 @@
 {
   "name": "obsidian-ollama-notes-chat",
-  "version": "1.7.20",
+  "version": "1.7.21",
   "description": "Chat with your notes in a right sidebar using a remote Ollama server.",
   "main": "main.js",
   "scripts": {
