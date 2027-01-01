@@ -2,7 +2,7 @@ import { Buffer } from "buffer";
 import { createHash } from "crypto";
 import { request as httpRequest, type IncomingMessage } from "http";
 import { request as httpsRequest } from "https";
-import type { SecretStorage } from "obsidian";
+import { type App, requireApiVersion } from "obsidian";
 import { requireEgressAllowed } from "../util/loopback";
 
 /** Accept a server root or a versioned API root, including reverse proxy paths. */
@@ -21,9 +21,25 @@ export function strataEndpoint(input: string): string {
 // Never copy a key to data.json or forward it after a server URL change.
 // Older desktop versions lack SecretStorage, so retain keys only until unload.
 export class StrataKeys {
-	private readonly session = new Map<string, string>();
+	readonly persistent: boolean;
+	private readonly storage: {
+		get(id: string): string | null | undefined;
+		set(id: string, value: string): void;
+	};
 
-	constructor(private readonly storage?: Pick<SecretStorage, "getSecret" | "setSecret">) {}
+	constructor(app?: App) {
+		if (requireApiVersion("1.11.4") && app?.secretStorage) {
+			const storage = app.secretStorage;
+			this.storage = {
+				get: id => storage.getSecret(id),
+				set: (id, value) => storage.setSecret(id, value),
+			};
+			this.persistent = true;
+		} else {
+			this.storage = new Map<string, string>();
+			this.persistent = false;
+		}
+	}
 
 	private id(endpoint: string): string {
 		return "ollama-notes-chat-strata-" + createHash("sha256").update(endpoint).digest("hex").slice(0, 32);
@@ -31,15 +47,14 @@ export class StrataKeys {
 
 	get(endpoint: string): string {
 		if (!endpoint) return "";
-		return this.storage?.getSecret(this.id(endpoint)) ?? this.session.get(endpoint) ?? "";
+		return this.storage.get(this.id(endpoint)) ?? "";
 	}
 
 	set(endpoint: string, key: string): void {
 		if (!endpoint) throw new Error("Enter a valid server URL before setting an API key.");
 		const value = key.trim();
 		if (value && !/^[\x21-\x7e]+$/.test(value)) throw new Error("Enter only the API key, without spaces.");
-		if (this.storage) this.storage.setSecret(this.id(endpoint), value);
-		else this.session.set(endpoint, value);
+		this.storage.set(this.id(endpoint), value);
 	}
 }
 

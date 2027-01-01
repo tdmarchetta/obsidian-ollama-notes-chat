@@ -1,5 +1,6 @@
 import { Buffer } from "buffer";
 import { PassThrough } from "stream";
+import * as obsidian from "obsidian";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ChatOptions, ChatStreamEvent } from "../ollama/OllamaClient";
 import { runToolLoop } from "../tools/ToolLoop";
@@ -37,7 +38,10 @@ async function collect(options = opts): Promise<ChatStreamEvent[]> {
 	return out;
 }
 
-afterEach(() => vi.resetAllMocks());
+afterEach(() => {
+	vi.restoreAllMocks();
+	vi.resetAllMocks();
+});
 
 describe("Strata connection", () => {
 	it("accepts root and /v1 URLs without duplicating the version", () => {
@@ -49,15 +53,45 @@ describe("Strata connection", () => {
 		}
 	});
 
-	it("uses a separate secret per API root, keeping older apps session-only", () => {
+	it("keeps keys in memory without accessing secret storage before 1.11.4", () => {
+		const check = vi.spyOn(obsidian, "requireApiVersion").mockReturnValue(false);
+		const app = Object.defineProperty({}, "secretStorage", {
+			get() { throw new Error("Older apps do not support secret storage"); },
+		}) as obsidian.App;
+		const endpoint = strataEndpoint(local);
+		const keys = new StrataKeys(app);
+		expect(check).toHaveBeenCalledWith("1.11.4");
+		expect(keys.persistent).toBe(false);
+		keys.set(endpoint, "example");
+		expect(keys.get(endpoint)).toBe("example");
+		expect(new StrataKeys(app).get(endpoint)).toBe("");
+		keys.set(endpoint, "");
+		expect(keys.get(endpoint)).toBe("");
+	});
+
+	it("falls back to memory if a newer host lacks secret storage", () => {
+		vi.spyOn(obsidian, "requireApiVersion").mockReturnValue(true);
+		const keys = new StrataKeys({} as obsidian.App);
+		expect(keys.persistent).toBe(false);
+		keys.set(local, "session");
+		expect(keys.get(local)).toBe("session");
+	});
+
+	it("keeps the 1.8.0 secret IDs and isolates each API root on supported apps", () => {
+		vi.spyOn(obsidian, "requireApiVersion").mockImplementation(version => version === "1.11.4");
 		const secrets = new Map<string, string>();
+		secrets.set("ollama-notes-chat-strata-986f93b3c31ca16c36a20fbd04ec28cf", "existing");
 		const storage = {
 			setSecret(id: string, value: string) { secrets.set(id, value); },
 			getSecret(id: string) { return secrets.get(id) ?? null; },
 		};
 		const endpoint = strataEndpoint(local);
-		new StrataKeys(storage).set(endpoint, " test-key ");
-		const keys = new StrataKeys(storage);
+		const app = { secretStorage: storage } as unknown as obsidian.App;
+		const previous = new StrataKeys(app);
+		expect(previous.persistent).toBe(true);
+		expect(previous.get(endpoint)).toBe("existing");
+		previous.set(endpoint, " test-key ");
+		const keys = new StrataKeys(app);
 		expect(keys.get(endpoint)).toBe("test-key");
 		expect(keys.get("http://127.0.0.1:8114/v1")).toBe("");
 		expect(keys.get("https://127.0.0.1:8113/v1")).toBe("");
@@ -65,10 +99,6 @@ describe("Strata connection", () => {
 		expect(() => keys.set(endpoint, "bad\nvalue")).toThrow(/key/);
 		keys.set(endpoint, "");
 		expect(keys.get(endpoint)).toBe("");
-		const temporary = new StrataKeys();
-		temporary.set(endpoint, "example");
-		expect(temporary.get(endpoint)).toBe("example");
-		expect(new StrataKeys().get(endpoint)).toBe("");
 	});
 
 	it("guards every request before retrieving credentials, even after changing the privacy setting", async () => {

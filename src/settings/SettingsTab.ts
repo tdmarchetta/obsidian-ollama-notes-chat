@@ -118,7 +118,7 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 		};
 		new Setting(container)
 			.setName("API key")
-			.setDesc(this.app.secretStorage
+			.setDesc(strataKeys.persistent
 				? "Stored in the app’s secret storage for this server. Use HTTPS on untrusted networks."
 				: "Kept in memory until the plugin reloads. Use HTTPS on untrusted networks.")
 			.addText((text) => {

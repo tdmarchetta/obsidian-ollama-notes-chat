@@ -37,7 +37,7 @@ export default defineConfig([
 			"@typescript-eslint/no-empty-function": "off",
 			"no-prototype-builtins": "off",
 			"obsidianmd/prefer-active-doc": "off",
-			"obsidianmd/no-unsupported-api": "off",
+			"obsidianmd/no-unsupported-api": "error",
 			"obsidianmd/prefer-active-window-timers": "off",
 		},
 	},

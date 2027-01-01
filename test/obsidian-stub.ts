@@ -55,6 +55,11 @@ export function requestUrl(_opts: unknown): Promise<unknown> {
 	throw new Error("requestUrl is not available in vitest");
 }
 
+// Default to the minimum supported app. Tests for newer APIs opt in.
+export function requireApiVersion(_version: string): boolean {
+	return false;
+}
+
 // Empty class stubs for type-only imports. Tests that need real behavior
 // from these construct their own fakes locally.
 export class App {}
