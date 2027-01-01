@@ -403,7 +403,7 @@ Open **Settings → Ollama Notes Chat** to configure everything. Sections are li
 3. For a server on another computer, turn on **Allow data to leave this computer**. HTTP sends the key and chat content in clear text. Use HTTPS on untrusted networks.
 4. Click **Test** and select a model. The plugin selects the first available model if your previous choice is unavailable. Try **No context** for a first message without note content.
 
-The plugin uses Obsidian’s secret storage when available. On older versions the key lasts only until the plugin reloads. Changing the server address, protocol, port, or API path selects a separate key. A 401 or 403 response means you should check the key and server access settings.
+On Obsidian 1.11.4 and later, the plugin uses Obsidian’s secret storage when available. On older versions the key stays in memory until the plugin reloads. Changing the server address, protocol, port, or API path selects a separate key. A 401 or 403 response means you should check the key and server access settings.
 
 **Switching providers** keeps each provider’s address and model. Continuing a conversation sends its history to the selected provider, including earlier tool results. Start a new chat for a clean history.
 

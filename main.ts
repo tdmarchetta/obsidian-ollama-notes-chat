@@ -45,7 +45,7 @@ export default class OllamaChatPlugin extends Plugin {
 
 	async onload(): Promise<void> {
 		await this.loadPersisted();
-		this.strataKeys = new StrataKeys(this.app.secretStorage);
+		this.strataKeys = new StrataKeys(this.app);
 		this.ollama = new OllamaClient(this.settings.baseUrl, this.settings.allowRemoteHost);
 
 		const indexPath = `${this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`}/index.json`;

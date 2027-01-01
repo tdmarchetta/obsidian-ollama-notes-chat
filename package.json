@@ -1,6 +1,6 @@
 {
   "name": "obsidian-ollama-notes-chat",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "description": "Chat with your notes in the right sidebar using Ollama or Strata.",
   "main": "main.js",
   "scripts": {

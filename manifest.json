@@ -1,7 +1,7 @@
 {
   "id": "ollama-notes-chat",
   "name": "Ollama Notes Chat",
-  "version": "1.8.0",
+  "version": "1.8.1",
   "minAppVersion": "1.7.2",
   "description": "Chat with your notes in the right sidebar using Ollama or Strata.",
   "author": "Taylor Marchetta",
