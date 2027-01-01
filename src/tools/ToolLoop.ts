@@ -1,7 +1,7 @@
 import type {
 	ChatMessage,
 	ChatStats,
-	OllamaClient,
+	ChatClient,
 	ParsedToolCall,
 } from "../ollama/OllamaClient";
 import type { Tool, ToolContext } from "./VaultTools";
@@ -16,7 +16,7 @@ export type ToolLoopEvent =
 	| { type: "cap_reached"; iteration: number };
 
 export interface RunToolLoopOptions {
-	ollama: OllamaClient;
+	ollama: Pick<ChatClient, "chatStream">;
 	registry: Map<string, Tool>;
 	baseMessages: ChatMessage[];
 	model: string;
@@ -74,6 +74,7 @@ export async function* runToolLoop(
 			role: "assistant",
 			content: deltaParts.join(""),
 			tool_calls: collectedCalls.map((c) => ({
+				id: c.id,
 				function: { name: c.name, arguments: c.arguments },
 			})),
 		});

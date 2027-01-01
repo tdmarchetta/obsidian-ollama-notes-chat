@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+	chatModel,
+	setChatModel,
 	contextLimitForModel,
 	DEFAULT_SETTINGS,
 	mergeSettings,
@@ -57,6 +59,25 @@ describe("mergeSettings", () => {
 			allowRemoteHost: false,
 		});
 		expect(merged.allowRemoteHost).toBe(false);
+	});
+});
+
+describe("chat provider", () => {
+	it("keeps legacy Ollama settings and remembers each model separately", () => {
+		const settings = mergeSettings({ model: "llama", baseUrl: "http://localhost:11434" });
+		expect(settings.provider).toBe("ollama");
+		expect(chatModel(settings)).toBe("llama");
+		settings.provider = "strata";
+		expect(chatModel(settings)).toBe("");
+		setChatModel(settings, "qwen");
+		expect(chatModel(settings)).toBe("qwen");
+		expect(settings.baseUrl).toBe("http://localhost:11434");
+		expect(settings.embedderModel).toBe(DEFAULT_SETTINGS.embedderModel);
+		settings.provider = "ollama";
+		expect(chatModel(settings)).toBe("llama");
+		setChatModel(settings, "mistral");
+		expect(settings.strataModel).toBe("qwen");
+		expect(settings.model).toBe("mistral");
 	});
 });
 

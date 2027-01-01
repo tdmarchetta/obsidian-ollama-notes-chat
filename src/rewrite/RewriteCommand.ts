@@ -2,7 +2,7 @@ import { Editor, MarkdownView, Notice, type MarkdownFileInfo } from "obsidian";
 import type { EditorView } from "@codemirror/view";
 import type OllamaChatPlugin from "../../main";
 import { getPerNoteOverride } from "../context/NoteContext";
-import { contextLimitForModel } from "../settings/Settings";
+import { chatModel, contextLimitForModel } from "../settings/Settings";
 import {
 	clearDiffEffect,
 	clearPendingEffect,
@@ -66,7 +66,8 @@ async function runRewrite(
 		return;
 	}
 
-	if (!plugin.settings.model) {
+	const defaultModel = chatModel(plugin.settings);
+	if (!defaultModel) {
 		new Notice("Pick a model in settings first.");
 		return;
 	}
@@ -83,12 +84,12 @@ async function runRewrite(
 	inFlight.set(cm, requestId);
 
 	const loading = new Notice("Rewriting…", 0);
-	const model = override.model ?? plugin.settings.model;
+	const model = override.model ?? defaultModel;
 	const systemPrompt =
 		override.rewriteSystemPrompt ?? plugin.settings.rewriteSystemPrompt;
 
 	try {
-		const response = await plugin.ollama.chatOnce({
+		const response = await plugin.chatClient.chatOnce({
 			model,
 			temperature: plugin.settings.rewriteTemperature,
 			maxTokens: Math.min(

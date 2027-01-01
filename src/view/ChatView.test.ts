@@ -33,7 +33,7 @@ function setup() {
 	const plugin = {
 		store,
 		settings: { ...DEFAULT_SETTINGS, model: "test", defaultContextMode: "none", toolsEnabled: false },
-		ollama: { chatStream: async function* (request: unknown) { requests.push(request); yield { type: "delta", text: "reply" }; } },
+		chatClient: { chatStream: async function* (request: unknown) { requests.push(request); yield { type: "delta", text: "reply" }; } },
 		saveActiveConversation: (conv: Conversation) => { store.upsert(conv.toSnapshot()); return Promise.resolve(); },
 		createConversation: () => { store.createEmpty(); return Promise.resolve(); },
 		deleteConversation: (id: string) => Promise.resolve(store.delete(id).nextActiveId),

@@ -35,3 +35,14 @@ export function isLoopbackUrl(url: string): boolean {
 	const host = hostnameOf(url);
 	return host !== null && isLoopbackHostname(host);
 }
+
+/** Check every request, including model discovery, before sending any data. */
+export function requireEgressAllowed(baseUrl: string, allowRemoteHost: boolean): void {
+	if (allowRemoteHost) return;
+	if (isLoopbackUrl(baseUrl)) return;
+	const host = hostnameOf(baseUrl) ?? baseUrl;
+	throw new Error(
+		`Blocked by your privacy setting: "${host}" is on another machine, and ` +
+			`"Allow data to leave this computer" is off. Turn it on in settings to use a non-local server.`,
+	);
+}

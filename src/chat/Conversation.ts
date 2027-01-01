@@ -1,4 +1,4 @@
-import { ContextMode } from "../settings/Settings";
+import type { ChatProvider, ContextMode } from "../settings/Settings";
 import type { ChatStats } from "../ollama/OllamaClient";
 import { noteBasename } from "../util/noteBasename";
 
@@ -18,6 +18,7 @@ export interface Message {
 	content: string;
 	createdAt: number;
 	model?: string;
+	provider?: ChatProvider;
 	contextSourceNote?: string;
 	contextMode?: ContextMode;
 	stopped?: boolean;
@@ -25,6 +26,12 @@ export interface Message {
 	toolCalls?: ToolCall[];
 	toolCallId?: string;
 	toolName?: string;
+}
+
+export function messageLabel(m: Message): string {
+	if (m.role === "user") return "You";
+	if (m.role === "tool") return "Tool";
+	return m.provider === "strata" ? "Strata" : "Ollama";
 }
 
 export interface ConversationSnapshot {

@@ -1,14 +1,14 @@
 # Ollama Notes Chat
 
-A right-sidebar chat panel that lets you chat with your notes using a remote Ollama server over its native chat API. Local-first — nothing leaves your LAN.
+Chat with your notes in Obsidian’s right sidebar using Ollama or Strata on your computer or LAN. Ollama remains the default and handles optional vault embeddings for both providers.
 
 ## Features
 
 - **Right-sidebar chat** — opens from the left ribbon (chat-bubble icon), the command palette, or the editor right-click menu.
 - **Native Obsidian look** — styled with theme CSS variables, so it adapts to any light/dark theme automatically.
-- **Streaming responses** — tokens arrive live over NDJSON.
+- **Streaming responses** — Ollama streams over NDJSON and Strata uses server-sent events.
 - **Context modes** — chat about the current note, the current selection, the current note plus its one-hop linked notes, the whole current folder, retrieved passages from across the vault (RAG), or no context at all. Pick a mode from the **context dropdown** in the subheader.
-- **Quick model switch** — a **model dropdown** in the subheader changes the active Ollama model on the fly, without opening settings.
+- **Quick model switch** — a **model dropdown** in the subheader changes the active chat model on the fly, without opening settings.
 - **Retrieval (RAG)** — embed your question and pull the most relevant passages from anywhere in the vault. Citations render as real `[[Note#Heading]]` links you can click. Index builds incrementally in the background; edits and renames re-embed automatically with a 2s debounce. Embedder model is configurable and independent from the chat model.
 - **Markdown rendering** — AI responses are rendered with Obsidian's own Markdown renderer: code blocks, callouts, tables, and `[[wikilinks]]` all work.
 - **Slash commands** — `/summarize`, `/expand`, `/rewrite`, `/brainstorm` out of the box, fully editable in settings.
@@ -39,6 +39,14 @@ A right-sidebar chat panel that lets you chat with your notes using a remote Oll
 -->
 
 ## Prerequisites
+
+### Strata
+
+Run [Strata](https://github.com/Niko1221/Strata) with a chat model and have the API address and key ready. In **Settings → Ollama Notes Chat**, choose **Strata** under **Chat provider**. Enter the server root (for example `http://192.168.1.50:8113/`) or its `/v1` address, paste the key in **API key**, and enable **Allow data to leave this computer** for a LAN server. Click **Test** to load models. Use HTTPS on untrusted networks.
+
+Chat, rewrites, and optional read-only tools work with Strata alone. For vault retrieval, set **Retrieval → Ollama embedding URL** and select an Ollama embedder. If you only run Strata, turn off **Auto-index on load**. See the [user guide](docs/user-guide.md#connection) for key storage and provider switching.
+
+### Ollama
 
 1. **Ollama running on another PC on your LAN.** On the host:
 
@@ -80,7 +88,8 @@ A right-sidebar chat panel that lets you chat with your notes using a remote Oll
 Then configure it:
 
 4. Open **Settings → Ollama Notes Chat**:
-	- Set the **Base URL** to your Ollama host, e.g. `http://192.168.1.50:11434`.
+	- Choose a **Chat provider** and set its **Base URL**. For Strata, follow the [Strata setup](#strata) above. For Ollama, use an address such as `http://192.168.1.50:11434`.
+	- Enable **Allow data to leave this computer** for a LAN server.
 	- Click **Test** — you should see "Connected — N models available".
 	- Pick a model from the dropdown.
 5. Click the chat-bubble icon in the left ribbon to open the sidebar, and start chatting.
@@ -141,6 +150,7 @@ When this note is the active context, the plugin uses these values instead of th
 
 ## Troubleshooting
 
+- **Strata rejects access (401 or 403)** — confirm the API URL and enter the key for that address. Enter the key alone, without a `Bearer` prefix.
 - **"Cannot reach server"** — check that Ollama is running and that `OLLAMA_HOST=0.0.0.0:11434` and `OLLAMA_ORIGINS=app://obsidian.md` are set on the host. Restart Ollama after setting them. (If it still won't connect, temporarily try `OLLAMA_ORIGINS=*` to rule out an origins issue.)
 - **Streams but errors partway** — the response may have hit the model's context window or max-tokens limit. Raise max tokens in settings or use a larger model.
 - **Model dropdown is empty** — click the refresh button next to it. If still empty, run `ollama list` on the host to verify models are installed.
@@ -157,6 +167,7 @@ When this note is the active context, the plugin uses these values instead of th
 - `src/chat/ConversationStore.ts` — CRUD layer over `ConversationSnapshot[]`; filters empty conversations out of persistence.
 - `src/chat/Conversation.ts` — per-conversation state, auto-titling, and `ConversationSnapshot` shape.
 - `src/ollama/OllamaClient.ts` — `fetch`-based native `/api/chat` client with NDJSON streaming generator (keeps Ollama's timing fields for the stats modal) plus `requestUrl`-based `/api/embed` and `/api/tags`.
+- `src/strata/` — Strata model discovery, API key handling, and streaming and non-streaming chat completions.
 - `src/context/NoteContext.ts` — builds the context block from the active note/selection/linked notes/retrieved passages.
 - `src/rag/Chunker.ts` — heading-first markdown chunker with fixed-size fallback.
 - `src/rag/VectorStore.ts` — in-memory map, flat JSON persistence at `index.json`, atomic tmp+rename writes, inline cosine top-K.
