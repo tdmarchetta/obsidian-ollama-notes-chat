@@ -67,6 +67,15 @@ describe("renderMarkdown", () => {
 			updatedAt: 0,
 		});
 
+	it("preserves provider attribution across mixed and legacy conversations", () => {
+		const conv = stubConv();
+		conv.addAssistant("Old message", { model: "llama" });
+		conv.addAssistant("New message", { provider: "strata", model: "qwen" });
+		const out = renderMarkdown(conv);
+		expect(out).toContain("### Ollama _(llama)_");
+		expect(out).toContain("### Strata _(qwen)_");
+	});
+
 	it("emits a YAML frontmatter and an empty body when there are no messages", () => {
 		const out = renderMarkdown(stubConv());
 		expect(out.startsWith("---\ncreated: ")).toBe(true);

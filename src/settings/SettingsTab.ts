@@ -2,15 +2,20 @@ import { App, ButtonComponent, PluginSettingTab, Setting, setIcon } from "obsidi
 import type OllamaChatPlugin from "../../main";
 import {
 	ContextMode,
+	chatModel,
+	setChatModel,
 	DEFAULT_REWRITE_SYSTEM_PROMPT,
+	DEFAULT_SETTINGS,
 	DEFAULT_SYSTEM_PROMPT,
 	FontSize,
 	SlashCommand,
 } from "./Settings";
+import { strataEndpoint } from "../strata/StrataConnection";
 import { parseBoundedInt } from "../util/parseBoundedInt";
 
 export class OllamaChatSettingTab extends PluginSettingTab {
 	private plugin: OllamaChatPlugin;
+	private connectionRevision = 0;
 	private modelDropdownEl: HTMLSelectElement | null = null;
 	private embedderDropdownEl: HTMLSelectElement | null = null;
 	private connectionStatusEl: HTMLElement | null = null;
@@ -25,6 +30,10 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 	}
 
 	display(): void {
+		this.renderSettings();
+	}
+
+	private renderSettings(): void {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.addClass("ollama-chat-settings");
@@ -44,28 +53,113 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 	}
 
 	hide(): void {
+		this.connectionRevision++;
 		this.unsubscribeProgress?.();
 		this.unsubscribeProgress = null;
 	}
 
 	// ---------- sections ----------
 
-	private renderConnection(container: HTMLElement): void {
-		new Setting(container).setName("Connection").setHeading();
+	private renderOllamaUrl(container: HTMLElement, embeddingsOnly = false): void {
+		new Setting(container)
+			.setName(embeddingsOnly ? "Ollama embedding URL" : "Base URL")
+			.setDesc(embeddingsOnly
+				? "Ollama embeds notes and search queries. The chat provider receives the retrieved passages."
+				: "Ollama server address including the protocol and port.")
+			.addText((text) => text
+				.setPlaceholder(DEFAULT_SETTINGS.baseUrl)
+				.setValue(this.plugin.settings.baseUrl)
+				.onChange(async (v) => {
+					if (!embeddingsOnly) this.connectionRevision++;
+					this.plugin.settings.baseUrl = v.trim();
+					await this.plugin.saveSettings();
+				}),
+			);
+	}
 
+	private renderStrataConnection(container: HTMLElement): void {
+		const { settings, strataKeys } = this.plugin;
+		const endpoint = () => strataEndpoint(settings.strataBaseUrl);
+		let refreshKey: () => void;
 		new Setting(container)
 			.setName("Base URL")
-			.setDesc("Ollama server endpoint, e.g. 192.168.1.50:11434")
-			.addText((text) =>
-				text
-					.setPlaceholder("Example: localhost:11434")
-					.setValue(this.plugin.settings.baseUrl)
-					.onChange(async (v) => {
-						this.plugin.settings.baseUrl = v.trim();
-						await this.plugin.saveSettings();
-						this.plugin.ollama.setBaseUrl(this.plugin.settings.baseUrl);
-					}),
+			.setDesc("Strata server address including the protocol and port. The /v1 suffix is optional.")
+			.addText((text) => text
+				.setPlaceholder(DEFAULT_SETTINGS.strataBaseUrl)
+				.setValue(settings.strataBaseUrl)
+				.onChange(async (v) => {
+					const previous = endpoint();
+					// Avoid writing URLs containing credentials or query tokens to data.json.
+					settings.strataBaseUrl = strataEndpoint(v) ? v.trim() : "";
+					if (endpoint() !== previous) {
+						this.connectionRevision++;
+						settings.strataModel = "";
+						this.modelDropdownEl?.empty();
+						this.modelDropdownEl?.createEl("option", { value: "", text: "Click refresh to load" });
+						refreshKey();
+						this.setConnectionStatus("", "neutral");
+					}
+					if (v.trim() && !endpoint()) {
+						this.setConnectionStatus("Enter an HTTP or HTTPS server URL without credentials, query or fragment.", "err");
+					}
+					await this.plugin.saveSettings();
+				}),
 			);
+
+		const saveKey = (value: string) => {
+			try {
+				strataKeys.set(endpoint(), value);
+				this.connectionRevision++;
+				this.setConnectionStatus("", "neutral");
+				refreshKey();
+			} catch (err) {
+				this.setConnectionStatus(err instanceof Error ? err.message : "Could not save the key.", "err");
+			}
+		};
+		new Setting(container)
+			.setName("API key")
+			.setDesc(this.app.secretStorage
+				? "Stored in the app’s secret storage for this server. Use HTTPS on untrusted networks."
+				: "Kept in memory until the plugin reloads. Use HTTPS on untrusted networks.")
+			.addText((text) => {
+				text.inputEl.type = "password";
+				text.inputEl.autocomplete = "off";
+				refreshKey = () => {
+					text.setValue("").setDisabled(!endpoint());
+					text.setPlaceholder(strataKeys.get(endpoint()) ? "Key saved" : "Enter key");
+				};
+				refreshKey();
+				// Commit on blur or Enter, so a paste followed by Test uses the new key.
+				text.inputEl.addEventListener("change", () => saveKey(text.getValue()));
+			})
+			.addExtraButton((button) => button
+				.setIcon("trash-2")
+				.setTooltip("Clear this server’s key")
+				.onClick(() => saveKey("")),
+			);
+	}
+
+	private renderConnection(container: HTMLElement): void {
+		new Setting(container).setName("Connection").setHeading();
+		this.connectionRevision++;
+		const { settings } = this.plugin;
+		new Setting(container)
+			.setName("Chat provider")
+			.setDesc("Used for chat and rewrites. Continuing a chat sends its history to the selected provider.")
+			.addDropdown((dropdown) => dropdown
+				.addOption("ollama", "Ollama")
+				.addOption("strata", "Strata")
+				.setValue(settings.provider)
+				.onChange(async (value) => {
+					this.connectionRevision++;
+					settings.provider = value === "strata" ? "strata" : "ollama";
+					await this.plugin.saveSettings();
+					this.renderSettings();
+				}),
+			);
+
+		if (settings.provider === "strata") this.renderStrataConnection(container);
+		else this.renderOllamaUrl(container);
 
 		new Setting(container)
 			.setName("Allow data to leave this computer")
@@ -77,9 +171,10 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 				toggle
 					.setValue(this.plugin.settings.allowRemoteHost)
 					.onChange(async (v) => {
+						this.connectionRevision++;
+						this.setConnectionStatus("", "neutral");
 						this.plugin.settings.allowRemoteHost = v;
 						await this.plugin.saveSettings();
-						this.plugin.ollama.setAllowRemoteHost(v);
 					}),
 			);
 
@@ -94,11 +189,16 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 					btn.setDisabled(true);
 					btn.setButtonText("Testing…");
 					this.setConnectionStatus("…", "neutral");
-					const res = await this.plugin.ollama.testConnection();
-					this.setConnectionStatus(res.message, res.ok ? "ok" : "err");
-					if (res.ok) await this.refreshModelDropdown(res.models);
-					btn.setDisabled(false);
-					btn.setButtonText("Test");
+					const revision = ++this.connectionRevision;
+					try {
+						const res = await this.plugin.chatClient.testConnection();
+						if (revision !== this.connectionRevision) return;
+						this.setConnectionStatus(res.message, res.ok ? "ok" : "err");
+						if (res.ok) await this.refreshModelDropdown(res.models);
+					} finally {
+						btn.setDisabled(false);
+						btn.setButtonText("Test");
+					}
 				}),
 		);
 		this.connectionStatusEl = testSetting.descEl.createDiv({
@@ -111,14 +211,15 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 		modelSetting.addDropdown((dropdown) => {
 			this.modelDropdownEl = dropdown.selectEl;
 			dropdown.selectEl.empty();
-			if (this.plugin.settings.model) {
-				dropdown.addOption(this.plugin.settings.model, this.plugin.settings.model);
-				dropdown.setValue(this.plugin.settings.model);
+			const current = chatModel(settings);
+			if (current) {
+				dropdown.addOption(current, current);
+				dropdown.setValue(current);
 			} else {
 				dropdown.addOption("", "Click refresh to load");
 			}
 			dropdown.onChange(async (v) => {
-				this.plugin.settings.model = v;
+				setChatModel(settings, v);
 				await this.plugin.saveSettings();
 			});
 		});
@@ -302,6 +403,7 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 
 	private renderRag(container: HTMLElement): void {
 		new Setting(container).setName("Retrieval").setHeading();
+		if (this.plugin.settings.provider === "strata") this.renderOllamaUrl(container, true);
 
 		const embedderSetting = new Setting(container)
 			.setName("Embedder model")
@@ -687,15 +789,17 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 
 	private async refreshModelDropdown(preloaded?: string[]): Promise<void> {
 		if (!this.modelDropdownEl) return;
+		const revision = ++this.connectionRevision;
 		let models = preloaded;
 		if (!models) {
 			try {
-				models = await this.plugin.ollama.listModels();
+				models = await this.plugin.chatClient.listModels();
 			} catch {
 				return;
 			}
 		}
-		const current = this.plugin.settings.model;
+		if (revision !== this.connectionRevision) return;
+		const current = chatModel(this.plugin.settings);
 		this.modelDropdownEl.empty();
 		if (models.length === 0) {
 			this.modelDropdownEl.createEl("option", { value: "", text: "(No models installed)" });
@@ -710,7 +814,7 @@ export class OllamaChatSettingTab extends PluginSettingTab {
 			// models is non-empty here (the length === 0 branch returned above).
 			const first = models[0] ?? "";
 			this.modelDropdownEl.value = first;
-			this.plugin.settings.model = first;
+			setChatModel(this.plugin.settings, first);
 			await this.plugin.saveSettings();
 		}
 	}

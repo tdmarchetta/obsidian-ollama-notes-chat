@@ -1,6 +1,6 @@
 # Ollama Notes Chat — User Guide
 
-**Version 1.7.20** · Personal-use, local-first chat with your Obsidian vault via a remote Ollama server.
+Local-first chat with your Obsidian vault via Ollama or Strata.
 
 ---
 
@@ -26,7 +26,7 @@
 
 ## 1. Overview
 
-Ollama Notes Chat puts an AI chat panel in your right sidebar. It talks to an Ollama server on your LAN over Ollama's native `/api/chat` protocol — nothing leaves your network. All conversation history, embeddings, and settings live in your vault's plugin folder.
+Ollama Notes Chat puts an AI chat panel in your right sidebar. Choose Ollama or Strata in [Connection](#connection). Conversation history, the retrieval index, and settings live in the plugin folder. Strata API keys are stored separately.
 
 **What makes it different from a generic AI chat:**
 
@@ -59,7 +59,7 @@ Ollama Notes Chat puts an AI chat panel in your right sidebar. It talks to an Ol
 
 ### Subheader (context + model pickers)
 
-The bar below the header has two dropdowns. The **context picker** (e.g. "Context: Current note") opens a menu of all six context modes — click it or press Enter/Space, then pick one; the choice applies to every message until you change it. The **model picker** beside it lists the models installed on your Ollama server (from `/api/tags`) and switches the active model live, so you can change models without opening settings.
+The bar below the header has two dropdowns. The **context picker** (e.g. "Context: Current note") opens a menu of all six context modes — click it or press Enter/Space, then pick one; the choice applies to every message until you change it. The **model picker** beside it lists the models available from the selected provider and switches the active model live, so you can change models without opening settings.
 
 ### Sending a message
 
@@ -73,7 +73,7 @@ Each message bubble has a small toolbar that appears on hover:
 
 - **Insert** — pastes the AI response text at your cursor in the note you were last editing.
 - **Regenerate** — removes the last assistant response and re-sends your previous message, letting you get a fresh reply.
-- **Stats** — opens the Stats modal showing token counts and Ollama timing for that specific message.
+- **Stats** — opens the Stats modal showing available token counts and timing for that specific message.
 - **Copy** — copies raw Markdown to the clipboard.
 - **Speak** — reads the response aloud with your system voice; click again to stop. Hidden when **Enable text-to-speech** is off.
 
@@ -201,7 +201,7 @@ Both are read-only. The AI cannot create, edit, or delete notes.
 
 Settings → Tools → **Enable tool use** toggle. Off by default because smaller models often produce malformed tool-call JSON, causing errors.
 
-**What models support this:** Tool use requires a model that has been trained to emit the Ollama tool-call schema. `qwen2.5` (7B+), `llama3.1` (8B+), and `mistral-nemo` all work well. Small models like `phi3:3.8b` typically don't.
+**What models support this:** Tool use requires a model that supports function calls. Strata uses its chat completions API. For Ollama, use a model trained on the native tool-call schema. `qwen2.5` (7B+), `llama3.1` (8B+), and `mistral-nemo` all work well. Small models like `phi3:3.8b` typically don't.
 
 ### Per-note disable
 
@@ -365,7 +365,7 @@ ai:
 
 | Key | Type | Effect |
 |---|---|---|
-| `model` | string | Uses this Ollama model instead of the global model for sends involving this note. |
+| `model` | string | Uses this model on the selected provider for sends involving this note. A note cannot switch servers. |
 | `systemPrompt` | string | Replaces the global system prompt when this note is the context source. |
 | `toolsDisabled` | boolean | When `true`, disables tool use for this note even if globally enabled. |
 
@@ -386,7 +386,7 @@ Every assistant message has a **Stats** button (on hover). Click it to open a mo
 - **Timing** — total duration, load duration, prompt eval duration, eval duration (all in milliseconds and converted to seconds).
 - **Speed** — tokens per second (completion tokens ÷ eval duration).
 
-This is useful for comparing models, understanding latency, and diagnosing slow responses (e.g., "is it the prompt eval or the generation that's slow?").
+Strata reports token usage and, when available, prompt and generation times and generation speed. The plugin measures elapsed time and time to the first visible token. A dash means the measurement is unavailable.
 
 ---
 
@@ -396,11 +396,28 @@ Open **Settings → Ollama Notes Chat** to configure everything. Sections are li
 
 ### Connection
 
+#### Connect to Strata
+
+1. Choose **Strata** under **Chat provider**. Enter your Strata API server’s address, such as `http://192.168.1.50:8113/` or `http://192.168.1.50:8113/v1`.
+2. If the server requires authentication, paste the key alone into **API key**. Leave out the `Bearer` prefix. The field shows **Key saved** when you leave it. Use the trash icon to clear the key for this address.
+3. For a server on another computer, turn on **Allow data to leave this computer**. HTTP sends the key and chat content in clear text. Use HTTPS on untrusted networks.
+4. Click **Test** and select a model. The plugin selects the first available model if your previous choice is unavailable. Try **No context** for a first message without note content.
+
+The plugin uses Obsidian’s secret storage when available. On older versions the key lasts only until the plugin reloads. Changing the server address, protocol, port, or API path selects a separate key. A 401 or 403 response means you should check the key and server access settings.
+
+**Switching providers** keeps each provider’s address and model. Continuing a conversation sends its history to the selected provider, including earlier tool results. Start a new chat for a clean history.
+
+**Retrieval** still uses Ollama to embed vault notes and search queries. You can set its address in **Retrieval → Ollama embedding URL** while Strata is selected. The chat provider receives the retrieved passages. If you use Strata alone, disable **Auto-index on load** and use any context mode except **Retrieved passages**.
+
+#### Connection settings
+
 | Setting | Default | Notes |
 |---|---|---|
-| **Base URL** | `http://localhost:11434` | Full URL including scheme and port. Must start with `http://` or `https://`. For a LAN server: `http://192.168.1.50:11434`. |
+| **Chat provider** | Ollama | Select Ollama or Strata for chat and rewrites. |
+| **API key** | Empty | Optional, shown for Strata only. |
+| **Base URL** | Ollama `http://localhost:11434` or Strata `http://127.0.0.1:8080` | Full URL including scheme and port. Must start with `http://` or `https://`. For a LAN server: `http://192.168.1.50:11434`. |
 | **Allow data to leave this computer** | Off | Privacy guard. **Off:** the plugin only connects to a server on this same computer (`localhost` / `127.x` / `::1`), so your note content never leaves the machine — a non-local Base URL is refused with a clear error. **On:** allows connecting to a server on another machine (e.g. a LAN Ollama host); your note content is sent there. *Existing setups with a LAN Base URL are auto-enabled on upgrade so nothing breaks.* |
-| **Test connection** | — | Pings `/api/tags` to verify the server is reachable and lists available models. Run this whenever you change the URL. The status shows "Connected — N models available" on success. (If the privacy guard above is off and your Base URL is non-local, the test reports that it's blocked.) |
+| **Test connection** | — | Requests `/api/tags` (Ollama) or `/v1/models` (Strata) to verify the server is reachable and lists available models. Run this whenever you change the URL. The status shows "Connected — N models available" on success. (If the privacy guard above is off and your Base URL is non-local, the test reports that it's blocked.) |
 | **Model** | (empty) | Chat model to use. Populated from the server after a successful test. Click the refresh icon to reload the list without running the full test. |
 
 **What to expect when Base URL is wrong:** All chat requests fail with a network error. The token bar will show no limit (it falls back to the default context limit). Run Test connection to verify.

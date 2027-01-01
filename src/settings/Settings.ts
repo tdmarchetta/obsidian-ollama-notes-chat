@@ -3,6 +3,7 @@ import { isLoopbackUrl } from "../util/loopback";
 export type ContextMode = "none" | "current-note" | "current-selection" | "linked-notes" | "current-folder" | "retrieval";
 
 export type FontSize = "inherit" | "small" | "medium" | "large";
+export type ChatProvider = "ollama" | "strata";
 
 export interface SlashCommand {
 	name: string;
@@ -15,6 +16,10 @@ export interface ModelContextLimit {
 }
 
 export interface OllamaChatSettings {
+	provider: ChatProvider;
+	strataBaseUrl: string;
+	strataModel: string;
+	// The original URL and model stay with Ollama, including its embedder.
 	baseUrl: string;
 	// When false (default), the plugin refuses to connect to anything but this
 	// computer's loopback interface — note content never leaves the machine.
@@ -59,6 +64,9 @@ export const DEFAULT_REWRITE_SYSTEM_PROMPT =
 	"You are a copy editor. Rewrite the user's text for clarity and concision while preserving meaning, tone, and any Obsidian syntax (wikilinks, tags, block refs). Return ONLY the rewritten text — no explanations, no markdown code fences.";
 
 export const DEFAULT_SETTINGS: OllamaChatSettings = {
+	provider: "ollama",
+	strataBaseUrl: "http://127.0.0.1:8080",
+	strataModel: "",
 	baseUrl: "http://localhost:11434",
 	allowRemoteHost: false,
 	model: "",
@@ -114,6 +122,7 @@ export function mergeSettings(
 	const merged: OllamaChatSettings = {
 		...DEFAULT_SETTINGS,
 		...partial,
+		provider: partial.provider === "strata" ? "strata" : "ollama",
 		slashCommands: partial.slashCommands ?? DEFAULT_SETTINGS.slashCommands,
 		modelContextLimits:
 			partial.modelContextLimits ?? DEFAULT_SETTINGS.modelContextLimits,
@@ -130,6 +139,15 @@ export function mergeSettings(
 		merged.allowRemoteHost = true;
 	}
 	return merged;
+}
+
+export function chatModel(settings: OllamaChatSettings): string {
+	return settings.provider === "strata" ? settings.strataModel : settings.model;
+}
+
+export function setChatModel(settings: OllamaChatSettings, model: string): void {
+	if (settings.provider === "strata") settings.strataModel = model;
+	else settings.model = model;
 }
 
 export function contextLimitForModel(

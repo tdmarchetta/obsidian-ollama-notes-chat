@@ -1,5 +1,7 @@
 import { Editor, Menu, Plugin, TAbstractFile, TFile, WorkspaceLeaf } from "obsidian";
-import { OllamaClient } from "./src/ollama/OllamaClient";
+import { StrataClient } from "./src/strata/StrataClient";
+import { StrataKeys } from "./src/strata/StrataConnection";
+import { OllamaClient, type ChatClient } from "./src/ollama/OllamaClient";
 import { ChatView, VIEW_TYPE_CHAT } from "./src/view/ChatView";
 import { OllamaChatSettings, mergeSettings } from "./src/settings/Settings";
 import { OllamaChatSettingTab } from "./src/settings/SettingsTab";
@@ -27,14 +29,23 @@ interface LegacyPersistedData extends PersistedData {
 export default class OllamaChatPlugin extends Plugin {
 	settings!: OllamaChatSettings;
 	ollama!: OllamaClient;
+	strataKeys!: StrataKeys;
+
 	store!: ConversationStore;
 	vectorStore!: VectorStore;
 	indexer!: Indexer;
 
 	private lastEmbedderModel = "";
 
+	get chatClient(): ChatClient {
+		return this.settings.provider === "strata"
+			? new StrataClient(this.settings, this.strataKeys)
+			: this.ollama;
+	}
+
 	async onload(): Promise<void> {
 		await this.loadPersisted();
+		this.strataKeys = new StrataKeys(this.app.secretStorage);
 		this.ollama = new OllamaClient(this.settings.baseUrl, this.settings.allowRemoteHost);
 
 		const indexPath = `${this.manifest.dir ?? `.obsidian/plugins/${this.manifest.id}`}/index.json`;

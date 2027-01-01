@@ -9,10 +9,10 @@ import {
 	setTooltip,
 } from "obsidian";
 import type OllamaChatPlugin from "../../main";
-import { Conversation, Message, ToolCall } from "../chat/Conversation";
+import { Conversation, Message, ToolCall, messageLabel } from "../chat/Conversation";
 import { buildContext, describeActiveOverride, getPerNoteOverride } from "../context/NoteContext";
 import { ChatMessage } from "../ollama/OllamaClient";
-import { ContextMode, contextLimitForModel } from "../settings/Settings";
+import { ContextMode, chatModel, contextLimitForModel, setChatModel } from "../settings/Settings";
 import { saveConversationAsNote } from "../chat/SaveAsNote";
 import { expandTemplate, matchingCompletions, parseSlash } from "../chat/SlashCommands";
 import { StatsModal } from "./StatsModal";
@@ -237,7 +237,7 @@ export class ChatView extends ItemView {
 			text: "Ask about this note",
 		});
 		const hint = this.emptyStateEl.createDiv({ cls: "ollama-chat-empty-hint" });
-		hint.setText("Ollama streams tokens live. Try a preset:");
+		hint.setText("Replies stream live. Try a preset:");
 		const presets = this.emptyStateEl.createDiv({ cls: "ollama-chat-presets" });
 		const picks = this.plugin.settings.slashCommands.slice(0, 4);
 		for (const cmd of picks) {
@@ -259,7 +259,7 @@ export class ChatView extends ItemView {
 
 	private refreshSubheader(): void {
 		const label = CONTEXT_MODE_LABEL[this.contextMode];
-		const model = this.plugin.settings.model || "no model";
+		const model = chatModel(this.plugin.settings) || "no model";
 		this.subheaderEl.empty();
 		this.buildSubheaderSegment(`Context: ${label}`, "Change context mode", (anchor) =>
 			this.openContextMenu(anchor),
@@ -370,7 +370,7 @@ export class ChatView extends ItemView {
 		});
 
 		const label = wrap.createDiv({ cls: "ollama-chat-msg-label" });
-		label.setText(m.role === "user" ? "You" : "Ollama");
+		label.setText(messageLabel(m));
 
 		const body = wrap.createDiv({ cls: "ollama-chat-msg-body markdown-rendered" });
 		this.markdownContainers.set(m, body);
@@ -614,7 +614,8 @@ export class ChatView extends ItemView {
 
 	private updateStatus(): void {
 		const settings = this.plugin.settings;
-		const limit = contextLimitForModel(settings, settings.model);
+		const model = chatModel(settings);
+		const limit = contextLimitForModel(settings, model);
 		const chars = this.inputEl.value.length + this.historyChars();
 		const tokens = Math.ceil(chars / 4);
 		const pct = limit > 0 ? tokens / limit : 0;
@@ -625,7 +626,7 @@ export class ChatView extends ItemView {
 		this.statusLineEl.removeClass("ollama-status-ok", "ollama-status-warn", "ollama-status-over");
 		this.statusLineEl.addClass(`ollama-status-${color}`);
 		this.statusLineEl.createSpan({
-			text: `${settings.model || "no model"} · ~${tokens.toLocaleString()} / ${limit.toLocaleString()} tok`,
+			text: `${model || "no model"} · ~${tokens.toLocaleString()} / ${limit.toLocaleString()} tok`,
 		});
 
 		// Surface per-note frontmatter overrides so the active note can't change
@@ -675,9 +676,11 @@ export class ChatView extends ItemView {
 	private async openModelMenu(anchorEl: HTMLElement): Promise<void> {
 		if (this.modelMenuLoading) return;
 		this.modelMenuLoading = true;
+		const provider = this.plugin.settings.provider;
 		let models: string[];
 		try {
-			models = await this.plugin.ollama.listModels();
+			models = await this.plugin.chatClient.listModels();
+			if (provider !== this.plugin.settings.provider) return;
 		} catch {
 			new Notice("Couldn't reach the server to list models.");
 			return;
@@ -693,15 +696,17 @@ export class ChatView extends ItemView {
 			menu.addItem((item) =>
 				item
 					.setTitle(name)
-					.setChecked(name === this.plugin.settings.model)
-					.onClick(() => void this.selectModel(name)),
+					.setChecked(name === chatModel(this.plugin.settings))
+					.onClick(() => {
+						if (provider === this.plugin.settings.provider) void this.selectModel(name);
+					}),
 			);
 		}
 		this.showMenuUnder(menu, anchorEl);
 	}
 
 	private async selectModel(name: string): Promise<void> {
-		this.plugin.settings.model = name;
+		setChatModel(this.plugin.settings, name);
 		// saveSettings() → notifyViews() → onSettingsChanged() → refreshSubheader(),
 		// so the header label updates live; no explicit refresh needed here.
 		await this.plugin.saveSettings();
@@ -726,7 +731,10 @@ export class ChatView extends ItemView {
 		if (rawInput.length === 0) return;
 
 		const settings = this.plugin.settings;
-		if (!settings.model) {
+		const defaultModel = chatModel(settings);
+		const provider = settings.provider;
+		const client = this.plugin.chatClient;
+		if (!defaultModel) {
 			new Notice("Pick a model in settings first.");
 			return;
 		}
@@ -775,7 +783,7 @@ export class ChatView extends ItemView {
 
 			// Per-note frontmatter override.
 			const override = getPerNoteOverride(this.app, ctx.sourceNote);
-			const model = override.model ?? settings.model;
+			const model = override.model ?? defaultModel;
 			const systemPrompt = override.systemPrompt ?? settings.systemPrompt;
 			const toolsActive =
 				settings.toolsEnabled && override.toolsDisabled !== true;
@@ -814,14 +822,14 @@ export class ChatView extends ItemView {
 			];
 
 			// Assistant placeholder.
-			assistant = this.conv.addAssistant("", { model });
+			assistant = this.conv.addAssistant("", { model, provider });
 			this.renderMessage(assistant);
 			this.scrollToBottom();
 
 			if (toolsActive) {
 				const registry = buildVaultToolRegistry();
 				const loop = runToolLoop({
-					ollama: this.plugin.ollama,
+					ollama: client,
 					registry,
 					baseMessages: payload,
 					model,
@@ -835,7 +843,7 @@ export class ChatView extends ItemView {
 					if (evt.type === "iteration_start") {
 						if (evt.iteration > 0) {
 							this.flushMarkdownRender(assistant);
-							assistant = this.conv.addAssistant("", { model });
+							assistant = this.conv.addAssistant("", { model, provider });
 							this.renderMessage(assistant);
 							this.scrollToBottom();
 						}
@@ -873,7 +881,7 @@ export class ChatView extends ItemView {
 					}
 				}
 			} else {
-				for await (const evt of this.plugin.ollama.chatStream({
+				for await (const evt of client.chatStream({
 					messages: payload,
 					model,
 					temperature: settings.temperature,
@@ -895,10 +903,10 @@ export class ChatView extends ItemView {
 			} else {
 				if (assistant) {
 					this.conv.appendToLast(
-						`\n\n> **Error:** ${msg}\n\n_Check your settings and that the Ollama server is reachable._`,
+						`\n\n> **Error:** ${msg}\n\n_Check your settings and that the server is reachable._`,
 					);
 				}
-				new Notice(`Ollama error: ${msg}`, 6000);
+				new Notice(`Chat error: ${msg}`, 6000);
 			}
 		} finally {
 			this.streaming = false;
@@ -1268,6 +1276,7 @@ function messageToChatMessage(m: Message): ChatMessage {
 	};
 	if (m.role === "assistant" && m.toolCalls && m.toolCalls.length > 0) {
 		base.tool_calls = m.toolCalls.map((c) => ({
+			id: c.id,
 			function: { name: c.name, arguments: c.arguments },
 		}));
 	}

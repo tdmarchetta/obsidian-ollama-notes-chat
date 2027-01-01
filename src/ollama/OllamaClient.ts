@@ -1,7 +1,8 @@
 import { requestUrl } from "obsidian";
-import { hostnameOf, isLoopbackUrl } from "../util/loopback";
+import { requireEgressAllowed } from "../util/loopback";
 
 export interface OllamaToolCall {
+	id?: string;
 	function: {
 		name: string;
 		arguments: Record<string, unknown>;
@@ -50,21 +51,20 @@ export interface TestConnectionResult {
 	models?: string[];
 }
 
-/** Stats returned by Ollama's native /api/chat on the final `done` chunk, plus
- *  locally-measured wall-clock fields. Durations are in milliseconds. */
+/** Server metrics are optional across providers. Durations are milliseconds. */
 export interface ChatStats {
 	model: string;
 	createdAt: string; // ISO timestamp from server
 	doneReason: string;
-	promptTokens: number; // prompt_eval_count
-	completionTokens: number; // eval_count
-	totalTokens: number; // sum
-	totalDurationMs: number; // total server-side time
-	loadDurationMs: number; // time to load model into memory (0 if warm)
-	promptEvalDurationMs: number; // time to process the prompt
-	evalDurationMs: number; // time to generate output
-	tokensPerSecond: number; // eval_count / eval_duration
-	ttftMs: number; // client-measured time to first token
+	promptTokens?: number; // prompt_eval_count
+	completionTokens?: number; // eval_count
+	totalTokens?: number; // sum
+	totalDurationMs?: number; // total server-side time
+	loadDurationMs?: number; // time to load model into memory (0 if warm)
+	promptEvalDurationMs?: number; // time to process the prompt
+	evalDurationMs?: number; // time to generate output
+	tokensPerSecond?: number; // eval_count / eval_duration
+	ttftMs?: number; // client-measured time to first token
 	wallTimeMs: number; // client-measured total request duration
 }
 
@@ -72,6 +72,8 @@ export type ChatStreamEvent =
 	| { type: "delta"; text: string }
 	| { type: "tool_calls"; calls: ParsedToolCall[] }
 	| { type: "stats"; stats: ChatStats };
+
+export type ChatClient = Pick<OllamaClient, "chatStream" | "chatOnce" | "listModels" | "testConnection">;
 
 export class OllamaClient {
 	private baseUrl: string;
@@ -104,23 +106,9 @@ export class OllamaClient {
 		}
 	}
 
-	// Block sending data off this computer unless the user has explicitly opted
-	// in. Called by every request path; `requireBaseUrl` runs first so an empty
-	// URL never reaches here. Loopback (localhost / 127.x / ::1) is always
-	// allowed; anything else needs `allowRemoteHost`.
-	private requireEgressAllowed(): void {
-		if (this.allowRemoteHost) return;
-		if (isLoopbackUrl(this.baseUrl)) return;
-		const host = hostnameOf(this.baseUrl) ?? this.baseUrl;
-		throw new Error(
-			`Blocked by your privacy setting: "${host}" is on another machine, and ` +
-				`"Allow data to leave this computer" is off. Turn it on in settings to use a non-local server.`,
-		);
-	}
-
 	async embed(model: string, input: string | string[]): Promise<number[][]> {
 		this.requireBaseUrl();
-		this.requireEgressAllowed();
+		requireEgressAllowed(this.baseUrl, this.allowRemoteHost);
 		const body = { model, input };
 		const res = await requestUrl({
 			url: `${this.baseUrl}/api/embed`,
@@ -142,10 +130,10 @@ export class OllamaClient {
 
 	async chatOnce(opts: ChatOptions): Promise<string> {
 		this.requireBaseUrl();
-		this.requireEgressAllowed();
+		requireEgressAllowed(this.baseUrl, this.allowRemoteHost);
 		const body: Record<string, unknown> = {
 			model: opts.model,
-			messages: opts.messages,
+			messages: nativeMessages(opts.messages),
 			stream: false,
 			options: {
 				temperature: opts.temperature ?? 0.7,
@@ -178,7 +166,7 @@ export class OllamaClient {
 
 	async listModels(): Promise<string[]> {
 		this.requireBaseUrl();
-		this.requireEgressAllowed();
+		requireEgressAllowed(this.baseUrl, this.allowRemoteHost);
 		const res = await requestUrl({
 			url: `${this.baseUrl}/api/tags`,
 			method: "GET",
@@ -211,10 +199,10 @@ export class OllamaClient {
 
 	async *chatStream(opts: ChatOptions): AsyncGenerator<ChatStreamEvent, void, void> {
 		this.requireBaseUrl();
-		this.requireEgressAllowed();
+		requireEgressAllowed(this.baseUrl, this.allowRemoteHost);
 		const body: Record<string, unknown> = {
 			model: opts.model,
-			messages: opts.messages,
+			messages: nativeMessages(opts.messages),
 			stream: true,
 			options: {
 				temperature: opts.temperature ?? 0.7,
@@ -335,6 +323,13 @@ export class OllamaClient {
 			}
 		}
 	}
+}
+
+// Keep the original Ollama wire format when replaying a conversation with tool IDs.
+function nativeMessages(messages: ChatMessage[]): ChatMessage[] {
+	return messages.map((m) => m.tool_calls
+		? { ...m, tool_calls: m.tool_calls.map((call) => ({ function: call.function })) }
+		: m);
 }
 
 interface OllamaChatChunk {

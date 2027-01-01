@@ -1,9 +1,9 @@
 {
   "id": "ollama-notes-chat",
   "name": "Ollama Notes Chat",
-  "version": "1.7.21",
+  "version": "1.8.0",
   "minAppVersion": "1.7.2",
-  "description": "Chat with your notes in a right sidebar using a remote Ollama server.",
+  "description": "Chat with your notes in the right sidebar using Ollama or Strata.",
   "author": "Taylor Marchetta",
   "authorUrl": "https://github.com/tdmarchetta",
   "fundingUrl": {

@@ -24,13 +24,13 @@ export class StatsModal extends Modal {
 			["Input (prompt)", fmtInt(this.stats.promptTokens)],
 			["Output (completion)", fmtInt(this.stats.completionTokens)],
 			["Total", fmtInt(this.stats.totalTokens)],
-			["Tokens / second", this.stats.tokensPerSecond.toFixed(1)],
+			["Tokens / second", this.stats.tokensPerSecond?.toFixed(1) ?? "—"],
 		]);
 
 		this.renderGroup(contentEl, "Timing", [
 			[
 				"Time to first token",
-				`${fmtMs(this.stats.ttftMs)}${this.stats.loadDurationMs > 100 ? "  (cold model)" : ""}`,
+				`${fmtMs(this.stats.ttftMs)}${(this.stats.loadDurationMs ?? 0) > 100 ? "  (cold model)" : ""}`,
 			],
 			["Model load", fmtMs(this.stats.loadDurationMs)],
 			["Prompt eval", fmtMs(this.stats.promptEvalDurationMs)],
@@ -77,9 +77,9 @@ export class StatsModal extends Modal {
 		const s = this.stats;
 		return [
 			`**Model:** ${s.model}`,
-			`**Prompt tokens:** ${s.promptTokens}`,
-			`**Completion tokens:** ${s.completionTokens}`,
-			`**Tokens/sec:** ${s.tokensPerSecond.toFixed(1)}`,
+			`**Prompt tokens:** ${fmtInt(s.promptTokens)}`,
+			`**Completion tokens:** ${fmtInt(s.completionTokens)}`,
+			`**Tokens/sec:** ${s.tokensPerSecond?.toFixed(1) ?? "—"}`,
 			`**Time to first token:** ${fmtMs(s.ttftMs)}`,
 			`**Model load:** ${fmtMs(s.loadDurationMs)}`,
 			`**Prompt eval:** ${fmtMs(s.promptEvalDurationMs)}`,
@@ -95,8 +95,8 @@ function fmtInt(n: number | undefined): string {
 	return n.toLocaleString();
 }
 
-function fmtMs(ms: number): string {
-	if (!Number.isFinite(ms) || ms <= 0) return "—";
+function fmtMs(ms: number | undefined): string {
+	if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return "—";
 	if (ms < 1000) return `${ms.toFixed(0)} ms`;
 	if (ms < 60_000) return `${(ms / 1000).toFixed(2)} s`;
 	const m = Math.floor(ms / 60_000);

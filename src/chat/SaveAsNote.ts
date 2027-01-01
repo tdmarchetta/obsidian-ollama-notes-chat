@@ -1,5 +1,5 @@
 import { App, Notice, TFile, normalizePath } from "obsidian";
-import { Conversation } from "./Conversation";
+import { Conversation, messageLabel } from "./Conversation";
 
 export async function saveConversationAsNote(
 	app: App,
@@ -133,7 +133,7 @@ export function renderMarkdown(conversation: Conversation, activeTitle?: string)
 
 	for (const m of conversation.messages) {
 		if (m.role === "system") continue;
-		const label = m.role === "user" ? "You" : "Ollama";
+		const label = messageLabel(m);
 		const meta: string[] = [];
 		if (m.role === "assistant" && m.model) meta.push(m.model);
 		if (m.stopped) meta.push("stopped");
